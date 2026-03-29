@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TR-Rover Otonom Navigasyon v3.2-FIXED</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --cyan:#22d3ee; --amber:#fbbf24; --red:#ef4444; --green:#22c55e;
+            --bg:#020617; --surface:#0f172a; --surface2:#1e293b;
+            --border:#1e293b; --border2:#334155; --text:#f1f5f9; --text-dim:#64748b;
+        }
+        *{box-sizing:border-box;margin:0;padding:0;}
+        body{font-family:'Rajdhani',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+        .mono{font-family:'JetBrains Mono',monospace;}
+
+        /* ── GRID ── */
+        #mission-grid{
+            display:grid;grid-template-columns:repeat(16,1fr);
+            gap:2px;background:var(--border2);border:2px solid var(--border2);
+            border-radius:6px;padding:2px;width:100%;max-width:640px;
+        }
+        .grid-cell{
+            aspect-ratio:1;border-radius:2px;cursor:pointer;
+            transition:background 0.15s,opacity 0.2s;
+            display:flex;align-items:center;justify-content:center;
+            font-size:0.4rem;font-family:'JetBrains Mono',monospace;
+            color:var(--text-dim);user-select:none;position:relative;
+        }
+        .grid-cell:hover{filter:brightness(1.2);}
+
+        /* ── FOG OF WAR ── */
+        .fog-hidden{
+            background:#020617 !important;
+            color:transparent !important;
+            border:1px solid #0f1629;
+        }
+        .fog-visible{ /* normal render */ }
+
+        /* ── Risk tiers ── */
+        .risk-green  {background:rgba(34,197,94,0.22)!important;color:#4ade80!important;}
+        .risk-yellow {background:rgba(234,179,8,0.28)!important;color:#fde047!important;}
+        .risk-red    {background:rgba(239,68,68,0.35)!important;color:#fca5a5!important;}
+
+        /* ── Özel hücre durumları ── */
+        .cell-rover{
+            background:var(--cyan)!important;
+            box-shadow:0 0 14px rgba(34,211,238,0.8);
+            color:#000!important;font-weight:700;font-size:0.52rem;
+            z-index:10;animation:rp 1.8s ease-out infinite;
+        }
+        @keyframes rp{
+            0%  {box-shadow:0 0 0 0 rgba(34,211,238,0.6)}
+            70% {box-shadow:0 0 0 7px rgba(34,211,238,0)}
+            100%{box-shadow:0 0 0 0 rgba(34,211,238,0)}
+        }
+        .cell-target {background:var(--amber)!important;box-shadow:0 0 12px rgba(251,191,36,0.5);color:#000!important;font-weight:700;}
+        .cell-wall   {background:#1e293b!important;color:#475569!important;border:1px solid #334155;}
+        .cell-path   {background:rgba(34,211,238,0.14)!important;border:1px solid rgba(34,211,238,0.28);}
+        .cell-visited{background:rgba(34,211,238,0.05)!important;}
+        .cell-backtrack{background:rgba(239,68,68,0.25)!important;border:1px solid rgba(239,68,68,0.4);}
+
+        /* Junction tipleri */
+        .cell-j0    {outline:2px solid rgba(251,191,36,0.7)!important;outline-offset:-2px;}
+        .cell-j1_8  {outline:1px solid rgba(251,191,36,0.3)!important;outline-offset:-2px;}
+
+        /* Backtrack hedef */
+        .cell-bt-target{outline:3px solid rgba(34,211,238,0.9)!important;outline-offset:-2px;animation:btpulse 0.5s ease-in-out infinite alternate;}
+        @keyframes btpulse{0%{outline-color:rgba(34,211,238,0.3)}100%{outline-color:rgba(34,211,238,1)}}
+
+        /* Görüş alanı vurgusu */
+        .cell-vision-flash{
+            background:rgba(34,211,238,0.08)!important;
+            transition:background 0.4s;
+        }
+
+        /* ── Scrollbar ── */
+        .custom-scroll::-webkit-scrollbar{width:3px;}
+        .custom-scroll::-webkit-scrollbar-track{background:transparent;}
+        .custom-scroll::-webkit-scrollbar-thumb{background:var(--border2);border-radius:10px;}
+
+        /* ── UI Bileşenleri ── */
+        .panel-header{font-size:0.58rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--text-dim);margin-bottom:0.6rem;}
+        .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:0.38rem 0.6rem;}
+        .stat-label{font-size:0.52rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.1em;}
+        .stat-value{font-family:'JetBrains Mono',monospace;font-size:0.9rem;font-weight:600;}
+
+        .btn{padding:0.28rem 0.7rem;border-radius:4px;font-size:0.67rem;font-weight:600;letter-spacing:0.04em;cursor:pointer;transition:all 0.15s;font-family:'Rajdhani',sans-serif;border:none;}
+        .btn-ghost{background:var(--surface);color:var(--text-dim);border:1px solid var(--border2);}
+        .btn-ghost:hover{background:var(--surface2);color:var(--text);}
+        .btn-primary{background:#0e7490;color:white;}
+        .btn-primary:hover{background:#0891b2;}
+        .btn-danger{background:#991b1b;color:white;}
+        .btn-danger:hover{background:#b91c1c;}
+
+        .imode-btn{padding:0.2rem 0.5rem;border-radius:3px;font-size:0.6rem;font-weight:600;cursor:pointer;transition:all 0.15s;border:1px solid transparent;font-family:'Rajdhani',sans-serif;color:var(--text-dim);background:var(--surface);}
+        .imode-btn.active{border-color:var(--cyan);color:var(--cyan);background:rgba(34,211,238,0.1);}
+        .dot{width:10px;height:10px;border-radius:2px;flex-shrink:0;}
+
+        /* ── Kural kartları ── */
+        .rule-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:0.35rem 0.5rem;font-size:0.57rem;transition:all 0.2s;margin-bottom:0.2rem;}
+        .rule-card.active-green {border-color:var(--green);background:rgba(34,197,94,0.07);box-shadow:0 0 6px rgba(34,197,94,0.2);}
+        .rule-card.active-yellow{border-color:var(--amber);background:rgba(251,191,36,0.07);box-shadow:0 0 6px rgba(251,191,36,0.2);}
+        .rule-card.active-red   {border-color:var(--red);background:rgba(239,68,68,0.07);box-shadow:0 0 6px rgba(239,68,68,0.2);}
+        .rule-num{font-family:'JetBrains Mono',monospace;font-size:0.5rem;color:var(--text-dim);margin-right:0.3rem;}
+
+        /* ── Junction ağacı ── */
+        .tree-node{border-left:1px solid var(--border2);margin-left:0.5rem;padding-left:0.5rem;position:relative;margin-bottom:0.15rem;}
+        .tree-node::before{content:"";position:absolute;left:0;top:10px;width:6px;height:1px;background:var(--border2);}
+        .tree-node.sub-node{margin-left:1rem;padding-left:0.4rem;}
+        .tree-node.sub-node::before{width:4px;}
+        .tree-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:0.28rem 0.5rem;font-size:0.58rem;transition:border-color 0.15s;cursor:default;}
+        .tree-card:hover{border-color:var(--amber);}
+        .tree-card.active{border-color:var(--cyan);background:rgba(34,211,238,0.05);}
+        .tree-card.j0-card{border-color:rgba(251,191,36,0.4);}
+        .tree-card.j1_8-card{border-color:rgba(251,191,36,0.15);opacity:0.8;}
+
+        /* ── Log ── */
+        .log-entry{line-height:1.45;padding:1px 0;border-bottom:1px solid rgba(255,255,255,0.02);}
+        .log-ts{color:#334155;} .log-info{color:#94a3b8;} .log-warn{color:#fbbf24;}
+        .log-error{color:#f87171;} .log-ok{color:#4ade80;} .log-algo{color:#818cf8;} .log-back{color:#f87171;}
+
+        /* ── Risk badge ── */
+        .risk-badge{display:inline-block;padding:0.08rem 0.35rem;border-radius:3px;font-size:0.52rem;font-weight:700;font-family:'JetBrains Mono',monospace;}
+        .rb-green {background:rgba(34,197,94,0.2);color:#4ade80;}
+        .rb-yellow{background:rgba(234,179,8,0.2);color:#fde047;}
+        .rb-red   {background:rgba(239,68,68,0.2);color:#fca5a5;}
+        .rb-wall  {background:rgba(71,85,105,0.3);color:#94a3b8;}
+        .rb-fog   {background:rgba(30,41,59,0.8);color:#475569;}
+
+        /* ── Alert ── */
+        #backtrack-alert{position:fixed;inset:0;background:rgba(100,0,0,0.15);backdrop-filter:blur(5px);z-index:200;align-items:center;justify-content:center;}
+        .alert-box{background:var(--surface);border:2px solid var(--red);border-radius:12px;padding:1.75rem 2.25rem;text-align:center;box-shadow:0 0 60px rgba(239,68,68,0.2);max-width:360px;}
+
+        @keyframes scanline{0%{transform:translateY(-100%)}100%{transform:translateY(100vh)}}
+        .scanline{position:fixed;top:0;left:0;right:0;height:2px;background:linear-gradient(transparent,rgba(34,211,238,0.04),transparent);pointer-events:none;z-index:1000;animation:scanline 10s linear infinite;}
+    </style>
+</head>
+<body>
+<div class="scanline"></div>
+
+<!-- ═══════ HEADER ═══════ -->
+<header style="border-bottom:1px solid var(--border2);background:rgba(2,6,23,0.92);backdrop-filter:blur(14px);padding:0.5rem 1.1rem;display:flex;justify-content:space-between;align-items:center;z-index:50;flex-shrink:0;">
+    <div style="display:flex;align-items:center;gap:0.65rem;">
+        <div style="width:32px;height:32px;background:linear-gradient(135deg,#0e7490,#22d3ee);border-radius:5px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#000;font-size:0.78rem;box-shadow:0 0 16px rgba(34,211,238,0.3)">TR</div>
+        <div>
+            <div style="font-size:0.92rem;font-weight:700;letter-spacing:0.05em;">MISSION CONTROL <span style="color:var(--cyan);font-size:0.62rem;" class="mono">v3.2-FIXED</span></div>
+            <div style="font-size:0.48rem;color:var(--text-dim);letter-spacing:0.12em;" class="mono">D* LITE | FOG OF WAR | K2/K4 HISTORY LOOKUP (i<6)</div>
+        </div>
+    </div>
+    <div style="display:flex;gap:0.5rem;align-items:center;">
+        <div style="display:flex;gap:0.35rem;">
+            <div class="stat-card" style="padding:0.22rem 0.5rem;display:flex;gap:0.32rem;align-items:center;">
+                <span style="font-size:0.5rem;color:var(--text-dim);">DURUM</span>
+                <span style="font-size:0.62rem;font-weight:700;color:var(--green);" id="hdr-status">HAZIR</span>
+            </div>
+            <div class="stat-card" style="padding:0.22rem 0.5rem;display:flex;gap:0.32rem;align-items:center;">
+                <span style="font-size:0.5rem;color:var(--text-dim);">AKTİF KURAL</span>
+                <span id="hdr-rule" style="font-size:0.62rem;font-weight:700;color:var(--text-dim);" class="mono">—</span>
+            </div>
+            <div class="stat-card" style="padding:0.22rem 0.5rem;display:flex;gap:0.32rem;align-items:center;">
+                <span style="font-size:0.5rem;color:var(--text-dim);">KARAR</span>
+                <span id="hdr-decision" style="font-size:0.6rem;font-weight:700;color:var(--text-dim);">Bekleniyor</span>
+            </div>
+        </div>
+        <button id="btn-auto" class="btn btn-primary" style="font-size:0.7rem;padding:0.35rem 0.9rem;">OTONOM: BAŞLAT</button>
+    </div>
+</header>
+
+<!-- ═══════ MAIN ═══════ -->
+<main style="flex:1;display:flex;overflow:hidden;">
+
+<!-- ── SOL PANEL ── -->
+<aside style="width:258px;border-right:1px solid var(--border2);display:flex;flex-direction:column;background:rgba(15,23,42,0.4);flex-shrink:0;">
+
+    <!-- Telemetri -->
+    <div style="padding:0.65rem;border-bottom:1px solid var(--border2);">
+        <div class="panel-header">Canlı Telemetri</div>
+        <div style="height:78px;margin-bottom:0.45rem;"><canvas id="riskChart"></canvas></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.32rem;">
+            <div class="stat-card"><div class="stat-label">Batarya</div><div class="stat-value" id="tel-battery" style="color:var(--green);">%84</div></div>
+            <div class="stat-card"><div class="stat-label">Anlık Risk</div><div class="stat-value" id="tel-risk" style="color:var(--green);">0</div></div>
+            <div class="stat-card"><div class="stat-label">Risk Tieri</div><div id="tel-tier" class="risk-badge rb-green" style="margin-top:3px;">YEŞİL</div></div>
+            <div class="stat-card"><div class="stat-label">Görülen Hücre</div><div class="stat-value" id="tel-seen" style="color:var(--cyan);">0</div></div>
+        </div>
+    </div>
+
+    <!-- 5 Kural -->
+    <div style="padding:0.65rem;border-bottom:1px solid var(--border2);">
+        <div class="panel-header">5 Kurallı Karar Motoru (v3.2)</div>
+        <div id="rules-container">
+            <div class="rule-card" id="rule-1">
+                <div style="display:flex;align-items:flex-start;gap:0.3rem;">
+                    <span class="rule-num">K1</span>
+                    <div><div style="color:#4ade80;font-weight:600;font-size:0.57rem;">Yerel Yeşil</div>
+                    <div style="color:var(--text-dim);font-size:0.5rem;margin-top:1px;">Görünen yeşil komşu → ilerle</div></div>
+                    <span id="r1-b" style="margin-left:auto;font-size:0.5rem;color:var(--text-dim);" class="mono">—</span>
+                </div>
+            </div>
+            <div class="rule-card" id="rule-2">
+                <div style="display:flex;align-items:flex-start;gap:0.3rem;">
+                    <span class="rule-num">K2</span>
+                    <div><div style="color:#4ade80;font-weight:600;font-size:0.57rem;">History Yeşil (i<6)</div>
+                    <div style="color:var(--text-dim);font-size:0.5rem;margin-top:1px;">J(x-i)0 komşuda yeşil → ilerle</div></div>
+                    <span id="r2-b" style="margin-left:auto;font-size:0.5rem;color:var(--text-dim);" class="mono">—</span>
+                </div>
+            </div>
+            <div class="rule-card" id="rule-3">
+                <div style="display:flex;align-items:flex-start;gap:0.3rem;">
+                    <span class="rule-num">K3</span>
+                    <div><div style="color:#fde047;font-weight:600;font-size:0.57rem;">Yerel En Düşük Sarı</div>
+                    <div style="color:var(--text-dim);font-size:0.5rem;margin-top:1px;">Yeşil yok → min sarıya geç</div></div>
+                    <span id="r3-b" style="margin-left:auto;font-size:0.5rem;color:var(--text-dim);" class="mono">—</span>
+                </div>
+            </div>
+            <div class="rule-card" id="rule-4">
+                <div style="display:flex;align-items:flex-start;gap:0.3rem;">
+                    <span class="rule-num">K4</span>
+                    <div><div style="color:#fde047;font-weight:600;font-size:0.57rem;">History Sarı (i<6)</div>
+                    <div style="color:var(--text-dim);font-size:0.5rem;margin-top:1px;">J(x-i)0 komşuda sarı → ilerle</div></div>
+                    <span id="r4-b" style="margin-left:auto;font-size:0.5rem;color:var(--text-dim);" class="mono">—</span>
+                </div>
+            </div>
+            <div class="rule-card" id="rule-5">
+                <div style="display:flex;align-items:flex-start;gap:0.3rem;">
+                    <span class="rule-num">K5</span>
+                    <div><div style="color:#fca5a5;font-weight:600;font-size:0.57rem;">Yerel En Düşük Kırmızı</div>
+                    <div style="color:var(--text-dim);font-size:0.5rem;margin-top:1px;">Son çare: min kırmızıya geç</div></div>
+                    <span id="r5-b" style="margin-left:auto;font-size:0.5rem;color:var(--text-dim);" class="mono">—</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Metrikler -->
+    <div style="padding:0.65rem;border-bottom:1px solid var(--border2);">
+        <div class="panel-header">Metrikler</div>
+        <div style="display:flex;flex-direction:column;gap:0.22rem;font-size:0.6rem;" class="mono">
+            <div style="display:flex;justify-content:space-between;color:var(--text-dim);"><span>Adım (Jxx0)</span><span id="m-steps" style="color:var(--text);">0</span></div>
+            <div style="display:flex;justify-content:space-between;color:var(--text-dim);"><span>Geri Dönüş</span><span id="m-backtracks" style="color:var(--red);">0</span></div>
+            <div style="display:flex;justify-content:space-between;color:var(--text-dim);"><span>Yeniden Plan</span><span id="m-replans" style="color:var(--amber);">0</span></div>
+            <div style="display:flex;justify-content:space-between;color:var(--text-dim);"><span>Toplam J Kaydı</span><span id="m-totalj" style="color:#818cf8;">0</span></div>
+            <div style="display:flex;justify-content:space-between;color:var(--text-dim);"><span>Yol Uzunluğu</span><span id="m-pathlen" style="color:var(--cyan);">-</span></div>
+        </div>
+    </div>
+
+    <!-- Log -->
+    <div style="flex:1;display:flex;flex-direction:column;padding:0.65rem;overflow:hidden;">
+        <div class="panel-header">Olay Günlüğü</div>
+        <div id="log-container" class="custom-scroll" style="flex:1;overflow-y:auto;font-size:0.57rem;display:flex;flex-direction:column;gap:0;"></div>
+    </div>
+</aside>
+
+<!-- ── ORTA PANEL ── -->
+<section style="flex:1;display:flex;flex-direction:column;padding:0.85rem 1rem;position:relative;overflow:hidden;">
+    <div style="position:absolute;inset:0;opacity:0.05;pointer-events:none;background-image:radial-gradient(#334155 1px,transparent 1px);background-size:18px 18px;"></div>
+
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:0.6rem;position:relative;">
+        <div>
+            <h2 style="font-size:1.15rem;font-weight:700;letter-spacing:0.02em;">Ay Yüzeyi Taraması</h2>
+            <p style="font-size:0.58rem;color:var(--text-dim);" class="mono">16×16 | Fog of War | Görüş R=1 | K2/K4: History Lookup (i<6)</p>
+        </div>
+        <div style="display:flex;gap:0.32rem;flex-wrap:wrap;justify-content:flex-end;">
+            <div style="display:flex;gap:2px;background:var(--surface);border:1px solid var(--border2);border-radius:4px;padding:2px;">
+                <button class="imode-btn active" id="imode-obstacle" onclick="setIMode('obstacle')">Engel</button>
+                <button class="imode-btn" id="imode-risk" onclick="setIMode('risk')">Risk</button>
+                <button class="imode-btn" id="imode-target" onclick="setIMode('target')">Hedef</button>
+            </div>
+            <button class="btn btn-ghost" id="btn-fog">Sis: AÇIK</button>
+            <button class="btn btn-ghost" id="btn-terrain">Arazi Üret</button>
+            <button class="btn btn-ghost" id="btn-step">Manuel Adım</button>
+            <button class="btn btn-ghost" id="btn-reset">Sıfırla</button>
+        </div>
+    </div>
+
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;">
+        <div id="mission-grid"></div>
+    </div>
+
+    <!-- Legend -->
+    <div style="margin-top:0.6rem;background:rgba(15,23,42,0.6);border:1px solid var(--border2);border-radius:5px;padding:0.48rem 0.8rem;display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;gap:0.65rem;flex-wrap:wrap;font-size:0.58rem;align-items:center;">
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="background:var(--cyan);box-shadow:0 0 5px rgba(34,211,238,0.5)"></div>Rover</div>
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="background:var(--amber)"></div>Hedef</div>
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="background:rgba(34,211,238,0.14);border:1px solid rgba(34,211,238,0.28)"></div>D* Yol</div>
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="background:#020617;border:1px solid #0f1629"></div>Sis (Gizli)</div>
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="outline:2px solid rgba(251,191,36,0.7);outline-offset:-2px;background:rgba(34,197,94,0.22)"></div>Jxx0</div>
+            <div style="display:flex;align-items:center;gap:0.25rem;"><div class="dot" style="outline:1px solid rgba(251,191,36,0.3);outline-offset:-2px;"></div>Jxx1-8</div>
+        </div>
+        <div style="display:flex;gap:0.55rem;font-size:0.56rem;" class="mono">
+            <span style="color:var(--text-dim);">MOD: <span id="hdr-mode" style="color:var(--cyan);">ENGEL</span></span>
+            <span style="color:var(--text-dim);">POS: <span id="hdr-pos" style="color:var(--text);">[0,0]</span></span>
+            <span style="color:var(--text-dim);">HEDEF: <span id="hdr-tpos" style="color:var(--amber);">[15,15]</span></span>
+        </div>
+    </div>
+</section>
+
+<!-- ── SAĞ PANEL: Junction Ağacı ── -->
+<aside style="width:265px;border-left:1px solid var(--border2);display:flex;flex-direction:column;background:rgba(15,23,42,0.4);padding:0.65rem;flex-shrink:0;">
+    <div class="panel-header">Junction Ağacı — J(x-i) Geçmişi</div>
+
+    <!-- Filter -->
+    <div style="display:flex;gap:2px;background:var(--surface);border:1px solid var(--border2);border-radius:4px;padding:2px;margin-bottom:0.5rem;">
+        <button class="imode-btn active" id="jf-all"    onclick="setJF('all')">Tümü</button>
+        <button class="imode-btn" id="jf-j0"     onclick="setJF('j0')"     style="color:var(--amber);">Jxx0</button>
+        <button class="imode-btn" id="jf-green"  onclick="setJF('green')"  style="color:#4ade80;">Yeşil</button>
+        <button class="imode-btn" id="jf-yellow" onclick="setJF('yellow')" style="color:#fde047;">Sarı</button>
+    </div>
+
+    <div id="tree-container" class="custom-scroll" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:0.15rem;"></div>
+
+    <!-- Stats -->
+    <div style="margin-top:0.6rem;padding-top:0.6rem;border-top:1px solid var(--border2);display:flex;flex-direction:column;gap:0.22rem;">
+        <div style="display:flex;justify-content:space-between;font-size:0.57rem;color:var(--text-dim);" class="mono"><span>Jxx0 (Geçilen)</span><span id="s-j0" style="color:var(--amber);">0</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:0.57rem;color:var(--text-dim);" class="mono"><span>Jxx1-8 (Görülen)</span><span id="s-j1_8" style="color:var(--text-dim);">0</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:0.57rem;color:var(--text-dim);" class="mono"><span>Toplam Junction</span><span id="s-total-j" style="color:var(--text);">0</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:0.57rem;color:var(--text-dim);" class="mono"><span>Görülen Alan</span><span id="s-explored" style="color:var(--cyan);">%0</span></div>
+    </div>
+</aside>
+
+</main>
+
+<!-- ALERT -->
+<div id="backtrack-alert" style="display:none;position:fixed;inset:0;background:rgba(100,0,0,0.15);backdrop-filter:blur(5px);z-index:200;align-items:center;justify-content:center;">
+    <div class="alert-box">
+        <div style="font-size:2rem;margin-bottom:0.55rem;" id="alert-icon">⚠️</div>
+        <h2 style="font-size:1.1rem;font-weight:700;margin-bottom:0.35rem;" id="alert-title">İLERLEME</h2>
+        <p style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.9rem;line-height:1.6;" id="alert-msg">...</p>
+        <div style="width:100%;background:var(--surface2);height:3px;border-radius:2px;overflow:hidden;">
+            <div id="alert-bar" style="background:var(--red);height:100%;width:0%;transition:width 0.06s;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════
+//  TR-ROVER  D* Lite Engine v3.2-FIXED
+//
+//  V3.2-FIXED YENİ ÖZELLIKLER:
+//    - Boot sırasında SADECE görüş açılır, junction kaydı YAPILMAZ
+//    - Junction kaydı SADECE rover gerçekten hareket ettiğinde yapılır
+//    - K2/K4: History'deki son 6 Jxx0'ın komşularında yeşil/sarı ara
+//    - Bulunan ilk uygun hücreye MOVE yapılır
+//
+//  FOG OF WAR + GÖRÜŞ SİSTEMİ:
+//    - Rover bir hücreye gelince: o hücre + 8 komşu kalıcı olarak açılır
+//    - "Görülen" hücreler asla tekrar gizlenmez
+// ══════════════════════════════════════════════════════════════════════════
+
+const GS    = 16;
+const INF   = Infinity;
+const SQRT2 = Math.SQRT2;
+
+// 8 yön: NW N NE W E SW S SE (Jxx1 → Jxx8 sırası)
+const DIRS8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+// ── Tier tanımları ─────────────────────────────────────────────────────
+const TIER = {
+    GREEN:  { label:'YEŞİL',   cls:'rb-green',  color:'var(--green)', cost:1.0 },
+    YELLOW: { label:'SARI',    cls:'rb-yellow', color:'#fde047',      cost:INF },
+    RED:    { label:'KIRMIZI', cls:'rb-red',    color:'var(--red)',   cost:INF },
+    WALL:   { label:'DUVAR',   cls:'rb-wall',   color:'#64748b',      cost:INF },
+    FOG:    { label:'SİS',     cls:'rb-fog',    color:'#475569',      cost:1.0 }
+};
+
+function getTier(cell) {
+    if(cell.isWall)     return TIER.WALL;
+    if(cell.risk <= 30) return TIER.GREEN;
+    if(cell.risk <= 60) return TIER.YELLOW;
+    return TIER.RED;
+}
+
+function getKnownTier(cell) {
+    if(cell.knownWall)        return TIER.WALL;
+    if(!cell.revealed)        return TIER.GREEN;
+    if(cell.risk <= 30)       return TIER.GREEN;
+    if(cell.risk <= 60)       return TIER.YELLOW;
+    return TIER.RED;
+}
+
+function moveCost(r1,c1,r2,c2) {
+    const t = getKnownTier(STATE.grid[r2][c2]);
+    if(t.cost === INF) return INF;
+    return ((r1!==r2&&c1!==c2)?SQRT2:1.0) * t.cost;
+}
+
+// ── State ──────────────────────────────────────────────────────────────
+const STATE = {
+    grid:[], g:[], rhs:[], U:[], km:0,
+    roverPos:{r:0,c:0},
+    targetPos:{r:GS-1,c:GS-1},
+    path:[],
+    visited:new Set(),
+    revealed:new Set(),
+
+    allJunctions:[],
+    stepJunctions:[],
+
+    history:[],
+
+    isAuto:false, isBacktracking:false,
+    fogMode:true,
+    autoTimer:null, imode:'obstacle', jFilter:'all',
+    currentBTTarget:null,
+    stats:{ steps:0, replans:0, backtracks:0, nodes:0 }
+};
+
+function inBounds(r,c){return r>=0&&r<GS&&c>=0&&c<GS;}
+function neighbours(r,c){
+    const res=[];
+    for(const[dr,dc]of DIRS8){const nr=r+dr,nc=c+dc;if(inBounds(nr,nc))res.push([nr,nc]);}
+    return res;
+}
+function cellEl(r,c){return document.getElementById(`cell-${r}-${c}`);}
+
+// ══════════════════════════════════════════════════════════════════════
+//  FOG OF WAR & GÖRÜŞ SİSTEMİ (FIXED - JUNCTION KAYDI YOK)
+// ══════════════════════════════════════════════════════════════════════
+
+// Bir hücreyi kalıcı olarak aç (fog kaldır) - JUNCTION KAYDI YAPMA!
+function revealCell(r,c){
+    if(!inBounds(r,c)) return false;
+    const cell = STATE.grid[r][c];
+    if(STATE.revealed.has(`${r},${c}`)) return false;
+
+    STATE.revealed.add(`${r},${c}`);
+    cell.revealed = true;
+    cell.knownWall = cell.isWall;
+
+    const prevTier = TIER.GREEN;
+    const realTier = getTier(cell);
+    return realTier !== prevTier;
+}
+
+// Rover yeni konuma geldi → 9 hücreyi aç (SADECE GÖRÜŞ, JUNCTION KAYDI YOK!)
+function revealVision(r,c){
+    const toUpdate = [];
+
+    if(revealCell(r,c)) toUpdate.push([r,c]);
+
+    for(const[dr,dc]of DIRS8){
+        const nr=r+dr, nc=c+dc;
+        if(inBounds(nr,nc) && revealCell(nr,nc)) toUpdate.push([nr,nc]);
+    }
+
+    if(toUpdate.length > 0){
+        STATE.km += heuristic(STATE.roverPos.r, STATE.roverPos.c);
+        toUpdate.forEach(([nr,nc])=>{
+            updateVertex(nr,nc);
+            for(const[ar,ac]of neighbours(nr,nc)) updateVertex(ar,ac);
+        });
+        computeSP();
+        STATE.path = extractPath();
+        renderPath();
+    }
+
+    document.getElementById('tel-seen').textContent = STATE.revealed.size;
+    const pct = Math.min(100, Math.floor(STATE.revealed.size/(GS*GS)*100));
+    document.getElementById('s-explored').textContent = `%${pct}`;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  JUNCTION KAYIT SİSTEMİ (SADECE HAREKET ETTİĞİNDE)
+// ══════════════════════════════════════════════════════════════════════
+
+function recordJunctionsOnMove(r, c, stepNum){
+    const group = { stepNum, j0:null, j1_8:[] };
+    const pad = String(stepNum).padStart(2,'0');
+
+    // Jxx0: rover'ın bulunduğu hücre
+    const j0 = {
+        jid:  `J${pad}0`,
+        type: 0,
+        stepNum, r, c,
+        risk:  STATE.grid[r][c].risk,
+        tier:  getTier(STATE.grid[r][c])
+    };
+    group.j0 = j0;
+    STATE.allJunctions.push(j0);
+
+    // Jxx1-8: 8 komşu
+    DIRS8.forEach(([dr,dc],i)=>{
+        const nr=r+dr, nc=c+dc;
+        if(!inBounds(nr,nc)) return;
+        const subIdx = i+1;
+        const cell = STATE.grid[nr][nc];
+        const jSub = {
+            jid:  `J${pad}${subIdx}`,
+            type: subIdx,
+            stepNum, r:nr, c:nc,
+            risk:  cell.risk,
+            tier:  getTier(cell),
+            seen:  STATE.revealed.has(`${nr},${nc}`)
+        };
+        group.j1_8.push(jSub);
+        STATE.allJunctions.push(jSub);
+    });
+
+    STATE.stepJunctions.push(group);
+    renderTree();
+
+    const j0Count  = STATE.allJunctions.filter(j=>j.type===0).length;
+    const j18Count = STATE.allJunctions.filter(j=>j.type>0).length;
+    document.getElementById('s-j0').textContent    = j0Count;
+    document.getElementById('s-j1_8').textContent  = j18Count;
+    document.getElementById('s-total-j').textContent = STATE.allJunctions.length;
+    document.getElementById('m-totalj').textContent  = STATE.allJunctions.length;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  D* LITE
+// ══════════════════════════════════════════════════════════════════════
+function heuristic(r,c){
+    const dr=Math.abs(r-STATE.targetPos.r),dc=Math.abs(c-STATE.targetPos.c);
+    return Math.max(dr,dc)+(SQRT2-1)*Math.min(dr,dc);
+}
+function calcKey(r,c){
+    const m=Math.min(STATE.g[r][c],STATE.rhs[r][c]);
+    return[m+heuristic(r,c)+STATE.km,m];
+}
+function keyLess(a,b){return a[0]!==b[0]?a[0]<b[0]:a[1]<b[1];}
+function uRemove(r,c){const i=STATE.U.findIndex(e=>e.r===r&&e.c===c);if(i>=0)STATE.U.splice(i,1);}
+function uInsert(r,c,key){uRemove(r,c);STATE.U.push({r,c,key});STATE.U.sort((a,b)=>keyLess(a.key,b.key)?-1:1);}
+function uTopKey(){return STATE.U.length?STATE.U[0].key:[INF,INF];}
+function dstarInit(){
+    STATE.g   = Array.from({length:GS},()=>Array(GS).fill(INF));
+    STATE.rhs = Array.from({length:GS},()=>Array(GS).fill(INF));
+    STATE.U=[]; STATE.km=0;
+    const{r:tr,c:tc}=STATE.targetPos;
+    STATE.rhs[tr][tc]=0;
+    uInsert(tr,tc,[heuristic(tr,tc),0]);
+}
+function updateVertex(r,c){
+    const{r:tr,c:tc}=STATE.targetPos;
+    if(r!==tr||c!==tc){
+        let best=INF;
+        for(const[nr,nc]of neighbours(r,c)){
+            const cost=moveCost(r,c,nr,nc);
+            if(cost<INF&&STATE.g[nr][nc]<INF) best=Math.min(best,cost+STATE.g[nr][nc]);
+        }
+        STATE.rhs[r][c]=best;
+    }
+    uRemove(r,c);
+    if(STATE.g[r][c]!==STATE.rhs[r][c]) uInsert(r,c,calcKey(r,c));
+    STATE.stats.nodes++;
+}
+function computeSP(){
+    const{r:sr,c:sc}=STATE.roverPos;
+    let iter=0, max=GS*GS*8;
+    while(STATE.U.length&&(keyLess(uTopKey(),calcKey(sr,sc))||STATE.rhs[sr][sc]!==STATE.g[sr][sc])){
+        if(iter++>max) break;
+        const u=STATE.U[0]; const kOld=u.key; const kNew=calcKey(u.r,u.c);
+        if(keyLess(kOld,kNew)){STATE.U.shift();uInsert(u.r,u.c,kNew);}
+        else if(STATE.g[u.r][u.c]>STATE.rhs[u.r][u.c]){
+            STATE.g[u.r][u.c]=STATE.rhs[u.r][u.c];STATE.U.shift();
+            for(const[nr,nc]of neighbours(u.r,u.c)) updateVertex(nr,nc);
+        }else{
+            STATE.g[u.r][u.c]=INF;STATE.U.shift();
+            updateVertex(u.r,u.c);
+            for(const[nr,nc]of neighbours(u.r,u.c)) updateVertex(nr,nc);
+        }
+    }
+}
+function extractPath(){
+    const path=[]; let{r,c}=STATE.roverPos;
+    const{r:tr,c:tc}=STATE.targetPos; const seen=new Set(); let steps=0;
+    while((r!==tr||c!==tc)&&steps++<GS*GS*2){
+        const k=`${r},${c}`; if(seen.has(k)) break; seen.add(k); path.push([r,c]);
+        let best=INF,br=-1,bc=-1;
+        for(const[nr,nc]of neighbours(r,c)){
+            const cost=moveCost(r,c,nr,nc);
+            if(cost<INF&&STATE.g[nr][nc]<INF){
+                const t=cost+STATE.g[nr][nc]; if(t<best){best=t;br=nr;bc=nc;}
+            }
+        }
+        if(br===-1) break; r=br; c=bc;
+    }
+    path.push([tr,tc]); return path;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  5-KURALLI KARAR MOTORU (v3.2-FIXED ENHANCED)
+// ══════════════════════════════════════════════════════════════════════
+
+function bestLocalNeighbour(tier){
+    const{r:sr,c:sc}=STATE.roverPos;
+    let best=null, bestScore=INF;
+    for(const[nr,nc]of neighbours(sr,sc)){
+        const cell=STATE.grid[nr][nc];
+        if(!STATE.revealed.has(`${nr},${nc}`)) continue;
+        if(getTier(cell)!==tier) continue;
+        if(tier===TIER.GREEN){
+            if(STATE.g[nr][nc]===INF) continue;
+            const cost=moveCost(sr,sc,nr,nc);
+            if(cost===INF) continue;
+            const score=cost+STATE.g[nr][nc];
+            if(score<bestScore){bestScore=score;best={r:nr,c:nc,risk:cell.risk,tier,score};}
+        }else{
+            const pen=STATE.visited.has(`${nr},${nc}`)?200:0;
+            const score=cell.risk+pen;
+            if(score<bestScore){bestScore=score;best={r:nr,c:nc,risk:cell.risk,tier,score};}
+        }
+    }
+    return best;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  === K2 ENHANCEMENT (v3.2-FIXED) ===
+//  Yerel yeşil yok → History'deki son 6 Jxx0'ın komşularında yeşil ara
+// ═══════════════════════════════════════════════════════════════════════
+function findHistoryGreenNeighbour(){
+    if(STATE.history.length < 1) return null;
+
+    for(let i = 1; i <= 6 && i < STATE.history.length; i++){
+        const past = STATE.history[STATE.history.length - 1 - i];
+        if(!past) continue;
+
+        for(const[dr,dc]of DIRS8){
+            const nr = past.r + dr;
+            const nc = past.c + dc;
+
+            if(!inBounds(nr,nc)) continue;
+            if(nr === STATE.roverPos.r && nc === STATE.roverPos.c) continue;
+
+            const cell = STATE.grid[nr][nc];
+
+            if(STATE.revealed.has(`${nr},${nc}`) && getTier(cell) === TIER.GREEN){
+                return {
+                    r: nr,
+                    c: nc,
+                    historyIdx: i,
+                    risk: cell.risk,
+                    from: `J(x-${i})0 [${past.r},${past.c}]`
+                };
+            }
+        }
+    }
+    return null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  === K4 ENHANCEMENT (v3.2-FIXED) ===
+//  Yerel sarı yok → History'deki son 6 Jxx0'ın komşularında sarı ara
+// ═══════════════════════════════════════════════════════════════════════
+function findHistoryYellowNeighbour(){
+    if(STATE.history.length < 1) return null;
+
+    let bestYellow = null;
+    let bestRisk = INF;
+
+    for(let i = 1; i <= 6 && i < STATE.history.length; i++){
+        const past = STATE.history[STATE.history.length - 1 - i];
+        if(!past) continue;
+
+        for(const[dr,dc]of DIRS8){
+            const nr = past.r + dr;
+            const nc = past.c + dc;
+
+            if(!inBounds(nr,nc)) continue;
+            if(nr === STATE.roverPos.r && nc === STATE.roverPos.c) continue;
+
+            const cell = STATE.grid[nr][nc];
+
+            if(STATE.revealed.has(`${nr},${nc}`) && getTier(cell) === TIER.YELLOW){
+                if(cell.risk < bestRisk){
+                    bestRisk = cell.risk;
+                    bestYellow = {
+                        r: nr,
+                        c: nc,
+                        historyIdx: i,
+                        risk: cell.risk,
+                        from: `J(x-${i})0 [${past.r},${past.c}]`
+                    };
+                }
+            }
+        }
+    }
+    return bestYellow;
+}
+
+function decideNextAction(){
+    const localGreen  = bestLocalNeighbour(TIER.GREEN);
+    const localYellow = bestLocalNeighbour(TIER.YELLOW);
+    const localRed    = bestLocalNeighbour(TIER.RED);
+
+    // === K2 ENHANCEMENT ===
+    const historyGreen = !localGreen ? findHistoryGreenNeighbour() : null;
+
+    // === K4 ENHANCEMENT ===
+    const historyYellow = !localYellow ? findHistoryYellowNeighbour() : null;
+
+    updateRuleBadges(
+        localGreen,
+        historyGreen,
+        localYellow,
+        historyYellow,
+        localRed
+    );
+
+    // K1: Yerel yeşil komşu
+    if(localGreen){
+        highlightRule(1,'green');
+        return { rule:1, type:'MOVE', target:localGreen, reason:'K1: Yerel yeşil', color:'var(--green)' };
+    }
+
+    // === K2: Yerel yeşil yok → History'deki son 6 Jxx0 komşuda yeşil varsa MOVE ===
+    if(historyGreen){
+        highlightRule(2,'green');
+        return {
+            rule:2, type:'MOVE',
+            target:{r:historyGreen.r, c:historyGreen.c},
+            reason:`K2: ${historyGreen.from} komşusunda yeşil → [${historyGreen.r},${historyGreen.c}]`,
+            color:'var(--green)'
+        };
+    }
+
+    // K3: Yerel sarı komşu
+    if(localYellow){
+        highlightRule(3,'yellow');
+        return { rule:3, type:'MOVE', target:localYellow, reason:`K3: Yerel sarı risk=${localYellow.risk}`, color:'#fde047' };
+    }
+
+    // === K4: Yerel sarı yok → History'deki son 6 Jxx0 komşuda sarı varsa MOVE ===
+    if(historyYellow){
+        highlightRule(4,'yellow');
+        return {
+            rule:4, type:'MOVE',
+            target:{r:historyYellow.r, c:historyYellow.c},
+            reason:`K4: ${historyYellow.from} komşusunda sarı(${historyYellow.risk}) → [${historyYellow.r},${historyYellow.c}]`,
+            color:'#fde047'
+        };
+    }
+
+    // K5: Yerel kırmızı komşu (son çare)
+    if(localRed){
+        highlightRule(5,'red');
+        return { rule:5, type:'MOVE', target:localRed, reason:`K5: Son çare kırmızı risk=${localRed.risk}`, color:'var(--red)' };
+    }
+
+    highlightRule(0,'');
+    return null;
+}
+
+// ── Rule UI ────────────────  ───────────────────────────────────────────
+function updateRuleBadges(lg,pg,ly,py,lr){
+    const s=(id,v,c)=>{const el=document.getElementById(id);if(!el)return;el.textContent=v?'✓':'—';el.style.color=v?c:'var(--text-dim)';};
+    s('r1-b',lg,'#4ade80'); s('r2-b',pg,'#4ade80');
+    s('r3-b',ly,'#fde047'); s('r4-b',py,'#fde047'); s('r5-b',lr,'#fca5a5');
+}
+function highlightRule(num,color){
+    for(let i=1;i<=5;i++){
+        const el=document.getElementById(`rule-${i}`);if(!el)continue;
+        el.classList.remove('active-green','active-yellow','active-red');
+        if(i===num){
+            if(color==='green')  el.classList.add('active-green');
+            if(color==='yellow') el.classList.add('active-yellow');
+            if(color==='red')    el.classList.add('active-red');
+        }
+    }
+    const re=document.getElementById('hdr-rule');
+    if(re){re.textContent=num>0?`K${num}`:'—';re.style.color=color==='green'?'var(--green)':color==='yellow'?'#fde047':color==='red'?'var(--red)':'var(--text-dim)';}
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  STEP ROVER
+// ══════════════════════════════════════════════════════════════════════
+function stepRover(){
+    if(STATE.isBacktracking) return;
+    const{r:tr,c:tc}=STATE.targetPos;
+    const{r:sr,c:sc}=STATE.roverPos;
+
+    if(sr===tr&&sc===tc){
+        addLog('✓ Hedefe ulaşıldı!','ok');
+        stopAuto(); setHeaderStatus('TAMAMLANDI','var(--green)'); return;
+    }
+
+    if(STATE.g[sr][sc]===INF){computeSP();STATE.stats.replans++;}
+
+    const decision=decideNextAction();
+
+    if(!decision){
+        setDecision('ÇIKMAZ','var(--red)');
+        addLog('Tüm yollar kapalı. Görev başarısız.','error');
+        stopAuto(); setHeaderStatus('BAŞARISIZ','var(--red)'); return;
+    }
+
+    setDecision(decision.reason, decision.color);
+    addLog(`[K${decision.rule}] ${decision.reason}`,'algo');
+
+    doMove(decision.target);
+}
+
+function doMove(next){
+    const{r:sr,c:sc}=STATE.roverPos;
+    const prevEl=cellEl(sr,sc);
+    if(prevEl){prevEl.classList.remove('cell-rover');prevEl.classList.add('cell-visited');}
+
+    // History'e önceki konumu ekle (hareket öncesi)
+    STATE.history.push({r:sr,c:sc});
+    STATE.visited.add(`${sr},${sc}`);
+    
+    // Rover'ı yeni konuma taşı
+    STATE.roverPos={r:next.r,c:next.c};
+    STATE.stats.steps++;
+
+    // 1. Görüş aç (junction kaydı YAPMA!)
+    revealVision(next.r, next.c);
+
+    // 2. Sadece şimdi junction kaydı yap (hareket ettikten SONRA)
+    recordJunctionsOnMove(next.r, next.c, STATE.stats.steps);
+
+    // 3. Telemetri
+    const risk=STATE.grid[next.r][next.c].risk;
+    const tier=getTier(STATE.grid[next.r][next.c]);
+    updateTelemetry(risk,tier);
+    updateMetrics(); renderGrid(); updateHeaders();
+    addLog(`→ [${next.r},${next.c}] J${String(STATE.stats.steps).padStart(2,'0')}0 | risk=${risk} | tier=${tier.label}`,'info');
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════════════════════════════
+function renderGrid(){
+    const{r:rr,c:rc}=STATE.roverPos, {r:tr,c:tc}=STATE.targetPos;
+    const pathSet=new Set(STATE.path.map(([r,c])=>`${r},${c}`));
+
+    const j0Set   = new Set(STATE.allJunctions.filter(j=>j.type===0).map(j=>`${j.r},${j.c}`));
+    const j18Set  = new Set(STATE.allJunctions.filter(j=>j.type>0).map(j=>`${j.r},${j.c}`));
+
+    for(let r=0;r<GS;r++) for(let c=0;c<GS;c++){
+        const el=cellEl(r,c); if(!el) continue;
+        el.className='grid-cell';
+        el.textContent='';
+        el.removeAttribute('style');
+
+        const key=`${r},${c}`;
+        const cell=STATE.grid[r][c];
+
+        if(r===rr&&c===rc){el.classList.add('cell-rover');el.textContent='◈';continue;}
+        if(r===tr&&c===tc){el.classList.add('cell-target');el.textContent='✦';continue;}
+
+        const isRevealed = !STATE.fogMode || STATE.revealed.has(key);
+
+        if(!isRevealed){
+            el.classList.add('fog-hidden');
+            continue;
+        }
+
+        el.classList.add('fog-visible');
+
+        if(cell.isWall){el.classList.add('cell-wall');el.textContent='▪';continue;}
+
+        const t = getTier(cell);
+        if(t===TIER.RED)    {el.classList.add('risk-red');   el.textContent=cell.risk;}
+        else if(t===TIER.YELLOW){el.classList.add('risk-yellow');el.textContent=cell.risk;}
+        else if(t===TIER.GREEN&&cell.risk>0){el.classList.add('risk-green');el.textContent=cell.risk;}
+
+        if(pathSet.has(key)) el.classList.add('cell-path');
+        else if(STATE.visited.has(key)) el.classList.add('cell-visited');
+
+        if(j0Set.has(key))       el.classList.add('cell-j0');
+        else if(j18Set.has(key)) el.classList.add('cell-j1_8');
+    }
+}
+
+function renderPath(){
+    STATE.path=extractPath();
+    document.getElementById('m-pathlen').textContent=STATE.path.length>1?STATE.path.length:'-';
+}
+
+let jFilter='all';
+function setJF(f){
+    jFilter=f;STATE.jFilter=f;
+    ['all','j0','green','yellow'].forEach(x=>document.getElementById(`jf-${x}`).classList.toggle('active',x===f));
+    renderTree();
+}
+window.setJF=setJF;
+
+function renderTree(){
+    const c=document.getElementById('tree-container'); c.innerHTML='';
+
+    const groups=[...STATE.stepJunctions].reverse().slice(0,10);
+
+    groups.forEach(group=>{
+        const{stepNum,j0,j1_8}=group;
+        const pad=String(stepNum).padStart(2,'0');
+
+        const showGroup = jFilter==='all' || jFilter==='j0' ||
+            (jFilter==='green'  && (j0?.tier===TIER.GREEN  || j1_8.some(j=>j.tier===TIER.GREEN)))  ||
+            (jFilter==='yellow' && (j0?.tier===TIER.YELLOW || j1_8.some(j=>j.tier===TIER.YELLOW)));
+        if(!showGroup) return;
+
+        const grpEl=document.createElement('div');
+        grpEl.style.cssText='margin-bottom:0.1rem;';
+        grpEl.innerHTML=`<div style="font-size:0.5rem;color:var(--text-dim);font-family:JetBrains Mono,monospace;padding:0.15rem 0.3rem;background:rgba(30,41,59,0.5);border-radius:3px;margin-bottom:0.1rem;">ADIM ${stepNum}</div>`;
+        c.appendChild(grpEl);
+
+        if(j0 && (jFilter==='all'||jFilter==='j0'||(jFilter==='green'&&j0.tier===TIER.GREEN)||(jFilter==='yellow'&&j0.tier===TIER.YELLOW))){
+            const isActive=j0.r===STATE.roverPos.r&&j0.c===STATE.roverPos.c;
+            const n=document.createElement('div'); n.className='tree-node';
+            n.innerHTML=`<div class="tree-card j0-card ${isActive?'active':''}">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1px;">
+                    <span style="font-weight:700;color:var(--amber);font-size:0.62rem;">${j0.jid}</span>
+                    <span class="risk-badge ${j0.tier.cls}" style="font-size:0.44rem;">${j0.tier.label}</span>
+                </div>
+                <div style="font-size:0.5rem;color:var(--text-dim);" class="mono">[${j0.r},${j0.c}] risk=${j0.risk} <span style="color:rgba(251,191,36,0.6)">●GEÇILDI</span></div>
+            </div>`;
+            c.appendChild(n);
+        }
+
+        if(jFilter!=='j0'){
+            j1_8.forEach(j=>{
+                const show = jFilter==='all' ||
+                    (jFilter==='green'&&j.tier===TIER.GREEN) ||
+                    (jFilter==='yellow'&&j.tier===TIER.YELLOW);
+                if(!show) return;
+
+                const dirLabels=['NW','N','NE','W','E','SW','S','SE'];
+                const dir=dirLabels[j.type-1]||'?';
+                const n=document.createElement('div'); n.className='tree-node sub-node';
+                n.innerHTML=`<div class="tree-card j1_8-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span style="font-size:0.58rem;color:var(--text-dim);" class="mono">${j.jid} <span style="color:#475569;font-size:0.45rem;">${dir}</span></span>
+                        <span class="risk-badge ${j.tier.cls}" style="font-size:0.42rem;">${j.seen?j.tier.label:'SİS'}</span>
+                    </div>
+                    <div style="font-size:0.48rem;color:#475569;" class="mono">[${j.r},${j.c}] risk=${j.seen?j.risk:'?'}</div>
+                </div>`;
+                c.appendChild(n);
+            });
+        }
+    });
+}
+
+function createGridDOM(){
+    const g=document.getElementById('mission-grid'); g.innerHTML='';
+    for(let r=0;r<GS;r++) for(let c=0;c<GS;c++){
+        const el=document.createElement('div');
+        el.className='grid-cell'; el.id=`cell-${r}-${c}`;
+        el.addEventListener('click',()=>handleClick(r,c));
+        g.appendChild(el);
+    }
+}
+
+function handleClick(r,c){
+    const{r:rr,c:rc}=STATE.roverPos; if(r===rr&&c===rc) return;
+    if(STATE.imode==='obstacle'){
+        if(r===STATE.targetPos.r&&c===STATE.targetPos.c) return;
+        STATE.grid[r][c].isWall=!STATE.grid[r][c].isWall;
+        STATE.grid[r][c].knownWall=STATE.grid[r][c].isWall;
+        revealCell(r,c);
+        propagateChange(r,c);
+        addLog(`Engel ${STATE.grid[r][c].isWall?'eklendi':'kaldırıldı'} [${r},${c}]`,'warn');
+    }else if(STATE.imode==='risk'){
+        const val=parseInt(prompt('Risk değeri (0-100):','50'));
+        if(isNaN(val)) return;
+        STATE.grid[r][c].risk=Math.max(0,Math.min(100,val));
+        revealCell(r,c);
+        propagateChange(r,c);
+        addLog(`Risk [${r},${c}]=${STATE.grid[r][c].risk} → ${getTier(STATE.grid[r][c]).label}`,'warn');
+    }else if(STATE.imode==='target'){
+        if(STATE.revealed.has(`${r},${c}`)&&getTier(STATE.grid[r][c]).cost===INF) return;
+        STATE.targetPos={r,c};
+        dstarInit(); computeSP();
+        STATE.path=extractPath(); renderPath(); renderGrid(); updateHeaders();
+        STATE.stats.replans++;
+        addLog(`Yeni hedef: [${r},${c}]`,'algo');
+    }
+}
+
+function propagateChange(r,c){
+    STATE.km+=heuristic(STATE.roverPos.r,STATE.roverPos.c);
+    updateVertex(r,c);
+    for(const[nr,nc]of neighbours(r,c)) updateVertex(nr,nc);
+    computeSP(); STATE.stats.replans++;
+    STATE.path=extractPath(); renderPath(); renderGrid(); updateMetrics();
+}
+
+function initGrid(){
+    STATE.grid=Array.from({length:GS},()=>Array.from({length:GS},()=>
+        ({risk:0,isWall:false,revealed:false,knownWall:false})));
+    STATE.revealed=new Set();
+}
+
+function generateTerrain(){
+    for(let r=0;r<GS;r++) for(let c=0;c<GS;c++){
+        STATE.grid[r][c]={risk:0,isWall:false,revealed:false,knownWall:false};
+        const isEdge=(r===0&&c===0)||(r===STATE.targetPos.r&&c===STATE.targetPos.c);
+        if(isEdge){STATE.grid[r][c].risk=5;continue;}
+        const rnd=Math.random();
+        if(rnd<0.12)      {STATE.grid[r][c].isWall=true;STATE.grid[r][c].risk=100;}
+        else if(rnd<0.27) STATE.grid[r][c].risk=Math.floor(Math.random()*39)+62;
+        else if(rnd<0.47) STATE.grid[r][c].risk=Math.floor(Math.random()*29)+32;
+        else if(rnd<0.63) STATE.grid[r][c].risk=Math.floor(Math.random()*25)+6;
+        else              STATE.grid[r][c].risk=Math.floor(Math.random()*6);
+    }
+    addLog('Arazi üretildi (v3.2-FIXED). Tüm harita sisle kaplı.','algo');
+}
+
+// ── Telemetri ──────────────────────────────────────────────────────────
+let riskChart;
+function initChart(){
+    const ctx=document.getElementById('riskChart').getContext('2d');
+    riskChart=new Chart(ctx,{type:'line',data:{labels:[],datasets:[{data:[],borderColor:'#4ade80',borderWidth:1.5,tension:0.4,fill:true,backgroundColor:'rgba(74,222,128,0.07)',pointRadius:0}]},
+        options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},scales:{y:{display:false,min:0,max:100},x:{display:false}}}});
+}
+function updateTelemetry(risk,tier){
+    riskChart.data.labels.push('');
+    riskChart.data.datasets[0].data.push(risk);
+    if(riskChart.data.labels.length>32){riskChart.data.labels.shift();riskChart.data.datasets[0].data.shift();}
+    riskChart.data.datasets[0].borderColor=tier.color||'#4ade80';
+    riskChart.update('none');
+    document.getElementById('tel-risk').textContent=risk;
+    document.getElementById('tel-risk').style.color=risk<=30?'var(--green)':risk<=60?'#fde047':'var(--red)';
+    document.getElementById('tel-tier').textContent=tier.label;
+    document.getElementById('tel-tier').className=`risk-badge ${tier.cls}`;
+    document.getElementById('tel-battery').textContent=`%${Math.max(5,84-STATE.stats.steps*0.2).toFixed(0)}`;
+}
+function updateMetrics(){
+    document.getElementById('m-steps').textContent=STATE.stats.steps;
+    document.getElementById('m-replans').textContent=STATE.stats.replans;
+    document.getElementById('m-backtracks').textContent=STATE.stats.backtracks;
+}
+function updateHeaders(){
+    document.getElementById('hdr-pos').textContent=`[${STATE.roverPos.r},${STATE.roverPos.c}]`;
+    document.getElementById('hdr-tpos').textContent=`[${STATE.targetPos.r},${STATE.targetPos.c}]`;
+}
+function setHeaderStatus(t,c){const el=document.getElementById('hdr-status');el.textContent=t;el.style.color=c;}
+function setDecision(t,c){const el=document.getElementById('hdr-decision');if(el){el.textContent=t;el.style.color=c;}}
+
+// ── Log ────────────────────────────────────────────────────────────────
+function addLog(msg,type='info'){
+    const c=document.getElementById('log-container');
+    const el=document.createElement('div'); el.className='log-entry';
+    const t=new Date().toLocaleTimeString('tr-TR',{hour12:false});
+    const cls={info:'log-info',warn:'log-warn',error:'log-error',ok:'log-ok',algo:'log-algo',back:'log-back'}[type]||'log-info';
+    el.innerHTML=`<span class="log-ts">[${t}]</span> <span class="${cls}">${msg}</span>`;
+    c.prepend(el);
+    while(c.children.length>120) c.removeChild(c.lastChild);
+}
+
+// ── Alert ──────────────────────────────────────────────────────────────
+function showAlert(icon,title,msg,titleColor){
+    document.getElementById('alert-icon').textContent=icon;
+    document.getElementById('alert-title').textContent=title;
+    document.getElementById('alert-title').style.color=titleColor||'var(--red)';
+    document.getElementById('alert-msg').textContent=msg;
+    const el=document.getElementById('backtrack-alert'); el.style.display='flex';
+    const bar=document.getElementById('alert-bar'); let w=0;
+    const iv=setInterval(()=>{w=Math.min(100,w+5);bar.style.width=w+'%';if(w>=100){clearInterval(iv);el.style.display='none';}},50);
+}
+
+// ── Auto & Control ─────────────────────────────────────────────────────
+function stopAuto(){
+    STATE.isAuto=false; STATE.isBacktracking=false;
+    clearTimeout(STATE.autoTimer);
+    const b=document.getElementById('btn-auto'); b.textContent='OTONOM: BAŞLAT'; b.className='btn btn-primary';
+}
+function autoRun(){
+    if(!STATE.isAuto) return;
+    stepRover();
+    const{r,c}=STATE.roverPos;
+    if(r===STATE.targetPos.r&&c===STATE.targetPos.c){stopAuto();return;}
+    STATE.autoTimer=setTimeout(autoRun,300);
+}
+function setIMode(m){
+    STATE.imode=m;
+    ['obstacle','risk','target'].forEach(x=>document.getElementById(`imode-${x}`).classList.toggle('active',x===m));
+    document.getElementById('hdr-mode').textContent={obstacle:'ENGEL',risk:'RİSK',target:'HEDEF'}[m];
+}
+window.setIMode=setIMode;
+
+function updateFogBtn(){
+    const b=document.getElementById('btn-fog');if(!b)return;
+    b.textContent=STATE.fogMode?'Sis: AÇIK':'Sis: KAPALI';
+    b.className=STATE.fogMode?'btn btn-ghost':'btn btn-primary';
+}
+
+function fullReset(){
+    stopAuto();
+    STATE.roverPos={r:0,c:0}; STATE.targetPos={r:GS-1,c:GS-1};
+    STATE.visited=new Set(); STATE.revealed=new Set();
+    STATE.allJunctions=[]; STATE.stepJunctions=[]; STATE.history=[];
+    STATE.currentBTTarget=null;
+    STATE.stats={steps:0,replans:0,backtracks:0,nodes:0};
+    initGrid(); dstarInit();
+    // Başlangıç noktasını aç (SADECE GÖRÜŞ, JUNCTION KAYDI YOK!)
+    revealVision(0,0);
+    computeSP(); STATE.path=extractPath();
+    renderPath(); renderGrid(); renderTree(); updateMetrics(); updateHeaders();
+    setHeaderStatus('HAZIR','var(--green)'); setDecision('Bekleniyor','var(--text-dim)');
+    highlightRule(0,''); updateRuleBadges(null,null,null,null,null);
+    document.getElementById('tel-seen').textContent=STATE.revealed.size;
+    document.getElementById('s-j0').textContent='0';
+    document.getElementById('s-j1_8').textContent='0';
+    document.getElementById('s-total-j').textContent='0';
+    document.getElementById('m-totalj').textContent='0';
+    document.getElementById('s-explored').textContent='%0';
+    addLog('Sistem sıfırlandı (v3.2-FIXED). Tüm harita sisle kaplı.','info');
+}
+
+// ── Events ─────────────────────────────────────────────────────────────
+document.getElementById('btn-auto').addEventListener('click',(e)=>{
+    STATE.isAuto=!STATE.isAuto;
+    if(STATE.isAuto){
+        e.target.textContent='OTONOM: DURDUR'; e.target.className='btn btn-danger';
+        setHeaderStatus('OTONOM','var(--cyan)');
+        addLog('Otonom mod (v3.2-FIXED): K2/K4 History Lookup (i<6) aktif.','ok');
+        autoRun();
+    }else{stopAuto();setHeaderStatus('DURAKLATILDI','var(--amber)');addLog('Durduruldu.','warn');}
+});
+document.getElementById('btn-step').addEventListener('click',()=>stepRover());
+document.getElementById('btn-fog').addEventListener('click',()=>{
+    STATE.fogMode=!STATE.fogMode; updateFogBtn(); renderGrid();
+    addLog(`Sis modu: ${STATE.fogMode?'AÇIK':'KAPALI'}`,'info');
+});
+document.getElementById('btn-terrain').addEventListener('click',()=>{
+    stopAuto();
+    STATE.visited=new Set(); STATE.revealed=new Set();
+    STATE.allJunctions=[]; STATE.stepJunctions=[]; STATE.history=[];
+    STATE.stats={steps:0,replans:0,backtracks:0,nodes:0}; STATE.roverPos={r:0,c:0};
+    generateTerrain(); initGrid(); generateTerrain(); dstarInit();
+    revealVision(0,0); computeSP();
+    STATE.path=extractPath(); renderPath(); renderGrid(); renderTree(); updateMetrics(); updateHeaders();
+    setHeaderStatus('HAZIR','var(--green)'); setDecision('Bekleniyor','var(--text-dim)');
+    highlightRule(0,''); updateRuleBadges(null,null,null,null,null);
+    document.getElementById('tel-seen').textContent=STATE.revealed.size;
+    document.getElementById('s-j0').textContent='0'; document.getElementById('s-j1_8').textContent='0';
+    document.getElementById('s-total-j').textContent='0'; document.getElementById('m-totalj').textContent='0';
+});
+document.getElementById('btn-reset').addEventListener('click',fullReset);
+
+// ── Boot (FIXED - SADECE GÖRÜŞ, JUNCTION KAYDI YOK!) ──────────────────
+(function boot(){
+    createGridDOM(); 
+    initGrid(); 
+    dstarInit(); 
+    initChart(); 
+    updateFogBtn();
+    
+    // === SADECE GÖRÜŞ AÇ, JUNCTION KAYDI YAPMA! ===
+    revealVision(0,0);
+    
+    computeSP(); 
+    STATE.path=extractPath();
+    renderPath(); 
+    renderGrid(); 
+    renderTree(); 
+    updateMetrics(); 
+    updateHeaders();
+    setDecision('Bekleniyor','var(--text-dim)');
+    highlightRule(0,''); 
+    updateRuleBadges(null,null,null,null,null);
+    document.getElementById('tel-seen').textContent=STATE.revealed.size;
+    
+    // === Junction istatistikleri başlangıçta 0 ===
+    document.getElementById('s-j0').textContent='0';
+    document.getElementById('s-j1_8').textContent='0';
+    document.getElementById('s-total-j').textContent='0';
+    document.getElementById('m-totalj').textContent='0';
+    
+    addLog('D* Lite v3.2-FIXED başlatıldı. Fog of War aktif.','ok');
+    addLog('K2/K4: History Lookup (i<6) | Yeşil/Sarı komşu ara','algo');
+    addLog('[0,0] → [15,15] | Harita sisle kaplı — keşfet!','algo');
+    addLog('⚠️ Junction kaydı SADECE hareket ettikten SONRA!','warn');
+})();
+</script>
+</body>
+</html>
